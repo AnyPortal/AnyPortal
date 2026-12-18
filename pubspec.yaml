@@ -39,7 +39,7 @@ dependencies:
   shared_preferences: ^2.5.3
   file_picker: ^10.3.10
   permission_handler: ^12.0.3
-  grpc: ^4.1.0
+  grpc: ^5.0.0
   drift: ^2.29.0
   path_provider: ^2.1.5
   path: ^1.9.1
@@ -68,9 +68,9 @@ dependencies:
   cron: ^0.6.3
   flutter_localized_locales: ^2.0.5
   crypto: ^3.0.8
-  protobuf: ^4.2.0
+  protobuf: ^6.0.0
   drift_flutter: ^0.2.7
-  skeletonizer: ^2.1.3
+  skeletonizer: ^3.0.0
   yaml_writer: ^2.1.0
   yaml: ^3.1.4
   connectivity_plus: ^7.0.0
