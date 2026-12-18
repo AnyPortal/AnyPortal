@@ -49,3 +49,21 @@ app.*.map.json
 
 **/*.g.dart
 /tmp
+
+# AI coding agent instructions & local overrides
+AGENTS.md
+AGENTS.override.md
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+GEMINI.md
+.gemini/
+.cursorrules
+.cursor/rules/
+.github/copilot-instructions.md
+.github/instructions/
+.windsurfrules
+.windsurf/rules/
+.devin/rules/
+.clinerules
+.cline/rules/
