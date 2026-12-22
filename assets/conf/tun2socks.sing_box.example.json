@@ -4,17 +4,6 @@
     "level": "debug",
     "timestamp": true
   },
-  "dns": {
-    "servers": [
-      {
-        "tag": "dn_cloudflare",
-        "address": "1.1.1.1",
-        "detour": "ot_socks"
-      }
-    ],
-    "rules": [],
-    "independent_cache": true
-  },
   "inbounds": [],
   "outbounds": [
     {
