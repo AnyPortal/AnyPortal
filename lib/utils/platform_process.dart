@@ -69,6 +69,24 @@ class PlatformProcess {
     return null;
   }
 
+  /// Asks a process to exit so that it can clean up, kills it if it does not.
+  /// Windows has no such request for console processes, they are killed
+  static Future<bool> terminateProcess(
+    int pid, {
+    Duration timeout = const Duration(seconds: 2),
+  }) async {
+    if (!RuntimePlatform.isWindows && Process.killPid(pid)) {
+      final stopwatch = Stopwatch()..start();
+      while (stopwatch.elapsed < timeout) {
+        final alive = await Process.run('kill', ['-0', pid.toString()]);
+        if (alive.exitCode != 0) return true;
+        await Future.delayed(const Duration(milliseconds: 50));
+      }
+      logger.w('terminateProcess: $pid did not exit in time, killing');
+    }
+    return await killProcess(pid);
+  }
+
   static Future<bool> killProcess(int pid) async {
     String command;
     List<String> arguments;

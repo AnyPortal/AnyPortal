@@ -30,6 +30,7 @@ import 'prefs.dart';
 import 'runtime_platform.dart';
 import 'show_snack_bar_now.dart';
 import 'tun/sing_box/config_injector.dart';
+import 'tun/xray/config_injector.dart';
 import 'with_context.dart';
 
 abstract class VPNManager with ChangeNotifier {
@@ -525,6 +526,10 @@ abstract class VPNManager with ChangeNotifier {
   String? _tunSingBoxCoreWorkingDir;
   Map<String, String>? _tunSingBoxCoreEnvs;
 
+  /// whether the core itself provides tun, instead of a separate sing-box
+  bool isTunInCore = false;
+  Future<bool> shouldTunBeInCore() async => false;
+
   late String coreCfgRaw;
   late String coreCfgFmt;
 
@@ -654,7 +659,6 @@ abstract class VPNManager with ChangeNotifier {
       return false;
     }
 
-    // gen config.json
     coreCfgRaw = _selectedProfile!.coreCfg;
     coreCfgFmt = _selectedProfile!.coreCfgFmt;
 
@@ -684,8 +688,6 @@ abstract class VPNManager with ChangeNotifier {
     }
 
     CorePluginManager().switchTo(coreTypeName);
-    String coreCfg = await CorePluginManager().instance.configInjector
-        .getInjectedConfig(coreCfgRaw, coreCfgFmt);
     final coreCfgFile = File(
       p.join(
         global.applicationSupportDirectory.path,
@@ -693,12 +695,6 @@ abstract class VPNManager with ChangeNotifier {
         'core.gen.$coreCfgFmt',
       ),
     );
-    if (!RuntimePlatform.isWeb) {
-      if (!await coreCfgFile.exists()) {
-        await coreCfgFile.create(recursive: true);
-      }
-      await coreCfgFile.writeAsString(coreCfg);
-    }
 
     // get is exec
     _isExec = core.read(db.core.isExec)!;
@@ -750,6 +746,20 @@ abstract class VPNManager with ChangeNotifier {
         }
       }
       await prefs.setString('cache.core.args', jsonEncode(_coreArgList));
+    }
+
+    // gen config.json, the core path has to be known to decide on tun
+    isTunInCore = await shouldTunBeInCore();
+    await prefs.setBool('cache.tun.inCore', isTunInCore);
+    String coreCfg = await CorePluginManager()
+        .instance
+        .configInjector
+        .getInjectedConfig(coreCfgRaw, coreCfgFmt);
+    if (!RuntimePlatform.isWeb) {
+      if (!await coreCfgFile.exists()) {
+        await coreCfgFile.create(recursive: true);
+      }
+      await coreCfgFile.writeAsString(coreCfg);
     }
 
     // get core env
@@ -963,10 +973,86 @@ class VPNManagerExec extends VPNManager {
     final coreCommandLine = "$corePath ${_coreArgList.join(' ')}";
     pidCore = await PlatformProcess.getProcessPid(coreCommandLine);
     setIsCoreActive(pidCore != null);
+    isTunInCore = pidCore != null && prefs.getBool('cache.tun.inCore')!;
+    if (isTunInCore) setIsTunActive(true);
+  }
+
+  /// tun is provided by xray if enabled in settings and possible,
+  /// everything else falls back to sing-box
+  @override
+  Future<bool> shouldTunBeInCore() async {
+    if (!prefs.getBool('tun')! ||
+        !prefs.getBool('tun.useXray')! ||
+        !global.isElevated ||
+        corePath == null ||
+        coreTypeName != "xray") {
+      return false;
+    }
+    if (!prefs.getBool('tun.ipv4')! && !prefs.getBool('tun.ipv6')!) {
+      return false;
+    }
+
+    List<int>? version;
+    try {
+      final res = await Process.run(corePath!, ["version"]);
+      version = parseXrayVersion(res.stdout.toString());
+    } catch (e) {
+      logger.w("shouldTunBeInCore: $e");
+    }
+    if (!isXrayTunSupported(version)) {
+      logger.w("shouldTunBeInCore: unsupported xray version: $version");
+      withContext((context) {
+        showSnackBarNow(
+            context,
+            Text(context.loc.xray_tun_needs_xray_version_using_sing_box(
+                xrayTunMinVersion.join("."))));
+      });
+      return false;
+    }
+
+    if (RuntimePlatform.isWindows &&
+        !await File(p.join(File(corePath!).parent.path, "wintun.dll"))
+            .exists()) {
+      logger.w("shouldTunBeInCore: no wintun.dll next to $corePath");
+      withContext((context) {
+        showSnackBarNow(context,
+            Text(context.loc.xray_tun_needs_wintun_dll_using_sing_box));
+      });
+      return false;
+    }
+    return true;
+  }
+
+  /// Switching tun on or off inside the core needs a new core process
+  Future<bool> _restartCoreForTun() async {
+    if (!await _stopCore()) {
+      setisTogglingTun(false);
+      return false;
+    }
+    final ok = await _startCore();
+    setisTogglingTun(false);
+    return ok;
+  }
+
+  /// the new profile or settings may need the other tun provider
+  @override
+  Future<bool> restartCore() async {
+    final wasTunActive = await getIsTunActive();
+    final ok = await super.restartCore();
+    if (ok &&
+        wasTunActive &&
+        prefs.getBool('tun')! &&
+        !isTunInCore &&
+        !await getIsTunActive()) {
+      await startTun();
+    }
+    return ok;
   }
 
   @override
   Future<void> updateDetachedTun() async {
+    /// handled by updateDetachedCore
+    if (prefs.getBool('cache.tun.inCore')!) return;
     if (_tunSingBoxCorePath == null) return;
     final tunCommandLine =
         "$_tunSingBoxCorePath ${_tunSingBoxCoreArgList.join(' ')}";
@@ -984,7 +1070,7 @@ class VPNManagerExec extends VPNManager {
 
   @override
   getIsTunActive() async {
-    if (pidTun != null) {
+    if (pidTun != null || (isTunInCore && pidCore != null)) {
       return true;
     }
     return false;
@@ -1076,6 +1162,12 @@ class VPNManagerExec extends VPNManager {
 
     if (!await ensureServerAddressPorts()) return false;
 
+    /// never run two tuns at once
+    if (isTunInCore && pidTun != null) {
+      await PlatformProcess.killProcess(pidTun!);
+      pidTun = null;
+    }
+
     final Map<String, String> environment = {
       ...CorePluginManager().instance.environment,
     };
@@ -1112,10 +1204,16 @@ class VPNManagerExec extends VPNManager {
     setIsCoreActive(true);
     pidCore = processCore.pid;
     logger.d("processCore: started: pid: $pidCore");
+    if (isTunInCore) setIsTunActive(true);
     processCore.exitCode.then((exitCode) async {
       logger.d("processCore: exitCode: $exitCode");
-      pidCore = null;
-      setIsCoreActive(false);
+
+      /// a restarted core may already have taken over
+      if (pidCore == null || pidCore == processCore.pid) {
+        pidCore = null;
+        setIsCoreActive(false);
+        if (isTunInCore) setIsTunActive(false);
+      }
       if (CorePluginManager().instance.isToLogStdout) {
         outputFileIOSink?.close();
       }
@@ -1129,10 +1227,14 @@ class VPNManagerExec extends VPNManager {
   _stopCore() async {
     logger.d("starting: _stopCore");
     if (pidCore != null) {
-      final res = await PlatformProcess.killProcess(pidCore!);
+      /// let xray revert the system dns and routes of its tun
+      final res = isTunInCore
+          ? await PlatformProcess.terminateProcess(pidCore!)
+          : await PlatformProcess.killProcess(pidCore!);
       if (res) {
         pidCore = null;
         setIsCoreActive(false);
+        if (isTunInCore) setIsTunActive(false);
         logger.d("finished: stopCore");
         return true;
       } else {
@@ -1165,6 +1267,10 @@ class VPNManagerExec extends VPNManager {
         });
         setisTogglingTun(false);
         return false;
+      }
+
+      if (pidCore != null && await shouldTunBeInCore()) {
+        return await _restartCoreForTun();
       }
 
       await initTunExec();
@@ -1200,7 +1306,9 @@ class VPNManagerExec extends VPNManager {
       processTun.exitCode.then((exitCode) async {
         logger.d("processTun: exited: $exitCode");
         pidTun = null;
-        setIsTunActive(false);
+
+        /// the core may have replaced it with its own tun
+        if (!isTunInCore) setIsTunActive(false);
       });
     } else {
       logger.w('prefs.getBool("tun")!: ${prefs.getBool("tun")!}');
@@ -1213,6 +1321,9 @@ class VPNManagerExec extends VPNManager {
   @override
   _stopTun() async {
     logger.d("starting: _stopTun");
+    if (isTunInCore && pidCore != null) {
+      return await _restartCoreForTun();
+    }
     if (pidTun != null) {
       final res = await PlatformProcess.killProcess(pidTun!);
       if (res) {
@@ -1233,7 +1344,7 @@ class VPNManagerExec extends VPNManager {
   _startAll() async {
     final res = await _startCore();
     if (res) {
-      await _startTun();
+      if (!isTunInCore) await _startTun();
       await _startSystemProxy();
       setIsCoreActive(true, isToNotify: false);
       setIsAllActive(true);
@@ -1244,7 +1355,7 @@ class VPNManagerExec extends VPNManager {
   @override
   _stopAll() async {
     await _stopSystemProxy();
-    await _stopTun();
+    if (!isTunInCore) await _stopTun();
     final res = await _stopCore();
     if (res) {
       setIsCoreActive(false, isToNotify: false);

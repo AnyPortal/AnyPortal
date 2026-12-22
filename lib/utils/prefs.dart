@@ -75,6 +75,8 @@ class PrefsManager {
     'tun.inject.http': false,
     'tun.inject.socks': true,
     'tun.inject.excludeCorePath': RuntimePlatform.isWindows,
+    'tun.useXray': false,
+    'cache.tun.inCore': false,
     'tun.useEmbedded': RuntimePlatform.isAndroid || RuntimePlatform.isIOS,
 
     'android.tun.perAppProxy.allowed': true,

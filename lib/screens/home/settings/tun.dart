@@ -14,6 +14,7 @@ import '../../../utils/platform_file_mananger.dart';
 import '../../../utils/prefs.dart';
 import '../../../utils/runtime_platform.dart';
 import '../../../utils/show_snack_bar_now.dart';
+import '../../../utils/tun/xray/config_injector.dart';
 import '../../../utils/vpn_manager.dart';
 import '../../../widgets/popup/radio_list_selection.dart';
 import '../../../widgets/popup/text_input.dart';
@@ -50,6 +51,9 @@ class _TunScreenState extends State<TunScreen> {
   String _dnsIpv6 = prefs.getString('tun.dns.ipv6')!;
   bool _ipv4 = prefs.getBool('tun.ipv4')!;
   bool _ipv6 = prefs.getBool('tun.ipv6')!;
+
+  /// xray
+  bool _useXray = prefs.getBool('tun.useXray')!;
 
   /// sing-box
   File tunSingBoxUserConfigFile = File("");
@@ -447,6 +451,29 @@ misc:
               ),
             );
           },
+        ),
+      if (RuntimePlatform.isWindows ||
+          RuntimePlatform.isLinux ||
+          RuntimePlatform.isMacOS)
+        ListTile(
+          title: Text(context.loc.use_xray_tun_experimental_),
+          subtitle: Text(context.loc.use_xray_tun_description(
+              xrayTunMinVersion.join("."))),
+          trailing: Switch(
+            value: _useXray,
+            onChanged: (value) async {
+              setState(() {
+                _useXray = value;
+              });
+              await prefs.setBool('tun.useXray', value);
+              if (_tun && vPNMan.isCoreActive) {
+                await vPNMan.restartCore().catchError((e) {
+                  handleError(e);
+                  return false;
+                });
+              }
+            },
+          ),
         ),
       ListTile(
         title: Text(context.loc.ipv4),

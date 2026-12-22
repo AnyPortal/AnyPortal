@@ -14,6 +14,8 @@ import '../../global.dart';
 import '../../prefs.dart';
 import '../../runtime_platform.dart';
 import '../../show_snack_bar_now.dart';
+import '../../tun/xray/config_injector.dart';
+import '../../vpn_manager.dart';
 import '../../with_context.dart';
 import '../base/config_injector.dart';
 
@@ -279,7 +281,12 @@ class ConfigInjectorV2Ray extends ConfigInjectorBase {
       });
     }
 
-    if (injectSendThrough) {
+    /// tun in xray already binds outbounds to the internet interface, and
+    /// follows its changes
+    final isBoundByTun = vPNMan.isTunInCore &&
+        sendThroughBindingStratagy == SendThroughBindingStratagy.internet;
+
+    if (injectSendThrough && !isBoundByTun) {
       if (RuntimePlatform.isLinux || RuntimePlatform.isAndroid) {
         /// only linux supports binding to interface
         String? sendThrough;
@@ -367,6 +374,10 @@ class ConfigInjectorV2Ray extends ConfigInjectorBase {
           outbound["sendThrough"] = sendThrough;
         }
       }
+    }
+
+    if (vPNMan.isTunInCore) {
+      await injectTunXrayForHost(cfg);
     }
 
     /// tun settings (v2ray) not working

@@ -227,7 +227,9 @@ class _LogViewerState extends State<LogViewer> {
       case LogsAction.viewTun2SocksLog:
         final name = prefs.getBool("tun.useEmbedded")!
             ? "tun2socks.hev_socks5_tunnel"
-            : "tun2socks.sing_box";
+            : prefs.getBool("cache.tun.inCore")!
+                ? "core"
+                : "tun2socks.sing_box";
         setLogFile(name);
         break;
     }
