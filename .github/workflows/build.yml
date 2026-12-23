@@ -23,7 +23,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.35.3
+          flutter-version-file: .fvmrc
 
       - name: Install dependencies
         run: flutter pub get
@@ -58,7 +58,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.35.3
+          flutter-version-file: .fvmrc
 
       - name: Install dependencie
         run: flutter pub get
@@ -109,7 +109,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.35.3
+          flutter-version-file: .fvmrc
 
       - name: Install dependencies
         run: flutter pub get
@@ -155,7 +155,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.35.3
+          flutter-version-file: .fvmrc
 
       - name: Install dependencies
         run: flutter pub get
@@ -163,6 +163,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
+          go-version: '1.26'
           cache-dependency-path: |
             third_party/libv2raymobile/go.sum
 
@@ -217,7 +218,7 @@ jobs:
   #     uses: subosito/flutter-action@v2
   #     with:
   #       channel: stable
-  #       flutter-version: 3.35.3
+  #       flutter-version-file: .fvmrc
 
   #   - name: Install dependencies
   #     run: flutter pub get

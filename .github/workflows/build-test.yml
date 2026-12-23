@@ -1,0 +1,84 @@
+name: Build test
+
+# Compile-only check of every release target. Releases come from build.yml.
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: linux
+            runner: ubuntu-latest
+            build: flutter build linux
+          - name: windows
+            os: windows
+            runner: windows-latest
+            build: flutter build windows
+          - name: macos
+            os: macos
+            runner: macos-latest
+            build: flutter build macos
+          - name: android-apilatest
+            os: android
+            runner: ubuntu-latest
+            build: flutter build apk --release --split-per-abi --flavor apilatest
+          - name: android-api28
+            os: android
+            runner: ubuntu-latest
+            build: flutter build apk --release --split-per-abi --flavor api28
+    steps:
+    - name: Checkout source code
+      uses: actions/checkout@v4
+      with:
+        submodules: 'recursive'
+
+    - name: Set up Flutter
+      uses: subosito/flutter-action@v2
+      with:
+        channel: stable
+        flutter-version-file: .fvmrc
+
+    - name: Install dependencies
+      run: flutter pub get
+
+    - name: Set up Go
+      if: matrix.os == 'android'
+      uses: actions/setup-go@v5
+      with:
+        go-version: '1.26'
+        cache-dependency-path: |
+          third_party/libv2raymobile/go.sum
+
+    - name: Install Protoc
+      uses: arduino/setup-protoc@v3
+      with:
+        repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: bash scripts/prepare.sh ${{ matrix.os }}
+      run: bash scripts/prepare.sh ${{ matrix.os }}
+
+    - name: Set up Java
+      if: matrix.os == 'android'
+      uses: actions/setup-java@v4
+      with:
+        distribution: zulu
+        java-version: 17
+
+    - name: Build
+      run: ${{ matrix.build }}
