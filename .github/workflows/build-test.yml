@@ -44,7 +44,7 @@ jobs:
             build: flutter build apk --release --split-per-abi --flavor api28
     steps:
     - name: Checkout source code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         submodules: 'recursive'
 
@@ -59,7 +59,7 @@ jobs:
 
     - name: Set up Go
       if: matrix.os == 'android'
-      uses: actions/setup-go@v5
+      uses: actions/setup-go@v7
       with:
         go-version: '1.26'
         cache-dependency-path: |
@@ -75,7 +75,7 @@ jobs:
 
     - name: Set up Java
       if: matrix.os == 'android'
-      uses: actions/setup-java@v4
+      uses: actions/setup-java@v6
       with:
         distribution: zulu
         java-version: 17
