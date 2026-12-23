@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -12,7 +12,7 @@ import '../../extensions/localization.dart';
 // import '../../utils/logger.dart';
 import '../../models/block_queue.dart';
 import '../../models/counted_circular_buffer.dart';
-import '../../models/deque_list.dart';
+import '../../models/log_window.dart';
 import '../../utils/global.dart';
 import '../../utils/method_channel.dart';
 import '../../utils/prefs.dart';
@@ -20,14 +20,19 @@ import '../../utils/runtime_platform.dart';
 import '../../widgets/log_highlighter.dart';
 
 class LogViewer extends StatefulWidget {
-  const LogViewer({super.key});
+  /// Replaceable so that tests can use a small window.
+  final LogWindow Function(File file) createWindow;
+
+  const LogViewer({super.key, this.createWindow = LogWindow.new});
 
   @override
   State<LogViewer> createState() => _LogViewerState();
 }
 
 class _LogViewerState extends State<LogViewer> {
-  late File _logFile;
+  File? _logFile;
+  LogWindow? _window;
+  int _fileSize = 0;
 
   final ScrollController _scrollController = ScrollController();
 
@@ -39,163 +44,161 @@ class _LogViewerState extends State<LogViewer> {
 
   double _viewportHeight = 0;
 
-  final _lines = DequeList<String>();
-  int _lastFileSize = 0;
-
-  double progressReadingBackward = 0;
+  /// When following the log, unread text beyond this size is skipped.
+  static const int _maxCatchUpBytes = 1024 * 1024;
 
   final _recentLinesHeight = CountedCircularBuffer<double>(16);
   double getEstimatedLineHeight() {
     return _recentLinesHeight.mostFrequent ?? _defaultLineHeight;
   }
 
-  bool isReadingBackward = true;
+  int get _lineCount => _window?.lines.length ?? 0;
 
-  Future<void> _readBackward({int chunkSize = 16384}) async {
-    isReadingBackward = true;
-    if (RuntimePlatform.isWeb) {
-      return;
-    }
+  bool get _isNearTop =>
+      _scrollController.hasClients &&
+      _scrollController.offset < 2 * _viewportHeight;
 
-    if (!await _logFile.exists()) {
-      return;
-    }
-    int length = await _logFile.length();
-    _lastFileSize = length;
+  bool get _isNearBottom =>
+      _scrollController.hasClients &&
+      _scrollController.offset > _getBottomTarget() - 2 * _viewportHeight;
 
-    RandomAccessFile file = await _logFile.open();
-    // cull last '\n'
-    int endPosition = length - 1;
+  bool _isSyncing = false;
+  bool _shouldSyncAgain = false;
 
-    // Read file backward until N lines are reached
-    while (endPosition > 0) {
-      int startPosition = (endPosition > chunkSize)
-          ? endPosition - chunkSize
-          : 0;
-      await file.setPosition(startPosition);
-      String chunk = utf8.decode(await file.read(endPosition - startPosition));
-      final newLines = chunk.split('\n');
-      if (mounted) {
-        setState(() {
-          if (_lines.isNotEmpty) {
-            /// concatenate boundries
-            if (newLines.isNotEmpty) {
-              _lines[0] = newLines[newLines.length - 1] + _lines[0];
-              newLines.removeLast();
-            }
-          }
-
-          _lines.addAllFirst(newLines);
-          _measuredHeights.addAllFirst(
-            List.filled(newLines.length, getEstimatedLineHeight()),
-          );
-
-          progressReadingBackward = 1 - startPosition / length;
-        });
-
-        _scrollController.jumpTo(_getBottomTarget());
-
-        // _autoSnap(force: true);
+  /// Load whatever the scroll position and the file size call for. Calls made
+  /// during a running sync are merged into one more run.
+  Future<void> _sync() async {
+    _shouldSyncAgain = true;
+    if (_isSyncing) return;
+    _isSyncing = true;
+    try {
+      while (_shouldSyncAgain && mounted) {
+        _shouldSyncAgain = false;
+        await _syncOnce();
       }
-
-      endPosition = startPosition;
-      // await Future.delayed(const Duration(milliseconds: 1));
+    } on FileSystemException {
+      // The file can disappear at any time. Do not log: the app log may be the
+      // file on screen, and writing to it would trigger another sync.
+    } finally {
+      _isSyncing = false;
     }
-    if (mounted) {
-      // setState(() {
-      //   _lines.addAllLast(lines);
-      //   _measuredHeights
-      //       .addAllLast(List.filled(lines.length, _defaultLineHeight));
-      // });
-      // _autoSnap();
-    }
-    await file.close();
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      isReadingBackward = false;
-    });
-
-    return;
   }
 
-  Future<void> onFileChange(String path) async {
-    if (RuntimePlatform.isWeb) {
+  Future<void> _syncOnce() async {
+    final window = _window;
+    if (window == null) return;
+    bool isStale() => !mounted || window != _window;
+
+    final size = await window.file.length();
+    if (isStale()) return;
+    _fileSize = size;
+
+    // log was truncated, e.g. on reconnect
+    final isTruncated = size < window.end;
+    if (isTruncated) shouldSnap = true;
+
+    if (isTruncated ||
+        window.lines.isEmpty ||
+        (shouldSnap && size - window.end > _maxCatchUpBytes)) {
+      final chunk = await window.readBefore(size);
+      if (isStale()) return;
+      setState(() {
+        window.reset(chunk);
+        _measuredHeights.clear();
+        _measuredHeights.addAllLast(_estimateHeights(chunk));
+      });
+      _autoSnap(force: true);
       return;
     }
 
-    if (!await _logFile.exists()) {
+    if (!shouldSnap && _isNearTop && window.start > 0) {
+      final chunk = await window.readBefore(window.start);
+      if (isStale() || chunk.lines.isEmpty) return;
+      setState(() => _prepend(window, chunk));
+    } else if (window.end < size &&
+        (shouldSnap || _isNearBottom || window.hasRoom)) {
+      final chunk = await window.readAfter(size);
+      if (isStale() || chunk.lines.isEmpty) return;
+      setState(() => _append(window, chunk));
+      _autoSnap();
+    } else {
       return;
     }
-    int newSize = await _logFile.length();
-    if (newSize < _lastFileSize) {
-      // log was truncated, e.g. on reconnect
-      _lastFileSize = 0;
-      shouldSnap = true;
-      if (mounted) {
-        setState(() {
-          _lines.clear();
-          _measuredHeights.clear();
-        });
-      }
+
+    // one chunk may not be enough, check again once it is laid out
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _sync();
+    });
+  }
+
+  List<double> _estimateHeights(LogChunk chunk) =>
+      List.filled(chunk.lines.length, getEstimatedLineHeight());
+
+  void _prepend(LogWindow window, LogChunk chunk) {
+    final dropped = window.prepend(chunk);
+    final heights = _estimateHeights(chunk);
+    _measuredHeights.addAllFirst(heights);
+    for (int i = 0; i < dropped; i++) {
+      _measuredHeights.removeLast();
     }
-    if (newSize > _lastFileSize) {
-      final rederedSize = _lastFileSize;
-      _lastFileSize = newSize;
+    _shiftScroll(heights.fold(0, (sum, height) => sum + height));
+  }
 
-      RandomAccessFile file = await _logFile.open();
-      await file.setPosition(rederedSize);
-      String appendedText = utf8.decode(await file.read(newSize - rederedSize));
-      await file.close();
-
-      List<String> newLines = appendedText.split('\n');
-      if (newLines[newLines.length - 1] == "") {
-        newLines = newLines.sublist(0, newLines.length - 1);
-      }
-      if (mounted) {
-        setState(() {
-          _lines.addAllLast(newLines);
-          _measuredHeights.addAllLast(
-            List.filled(newLines.length, getEstimatedLineHeight()),
-          );
-        });
-
-        _autoSnap();
-      }
+  void _append(LogWindow window, LogChunk chunk) {
+    final (:replaced, :dropped) = window.append(chunk);
+    for (int i = 0; i < replaced; i++) {
+      _measuredHeights.removeLast();
     }
+    _measuredHeights.addAllLast(_estimateHeights(chunk));
+    double droppedHeight = 0;
+    for (int i = 0; i < dropped; i++) {
+      droppedHeight += _measuredHeights.removeFront();
+    }
+    _shiftScroll(-droppedHeight);
+  }
+
+  /// Keep the visible lines in place after the content above them changed by
+  /// [delta]. Unlike jumpTo, this does not interrupt an ongoing scroll.
+  void _shiftScroll(double delta) {
+    if (delta == 0 || !_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    position.correctBy(max(delta, -position.pixels));
   }
 
   void handleFileChange(MethodCall call) {
-    final path = call.arguments as String;
-    onFileChange(path);
+    _sync();
   }
 
   Timer? _timer;
   StreamSubscription? _streamSubscription;
 
   void _startFileMonitor() {
-    if (RuntimePlatform.isWeb) {
+    final logFile = _logFile;
+    if (logFile == null) {
       return;
     } else if (RuntimePlatform.isAndroid || RuntimePlatform.isIOS) {
-      mCMan.methodChannel.invokeListMethod('log.core.startWatching', {
-        "filePath": _logFile.absolute.path,
-      });
+      mCMan.methodChannel.invokeListMethod(
+          'log.core.startWatching', {"filePath": logFile.absolute.path});
       mCMan.addHandler('onFileChange', handleFileChange);
     } else if (RuntimePlatform.isLinux) {
-      _streamSubscription = _logFile.watch().listen((e) {
-        onFileChange(_logFile.absolute.path);
+      _streamSubscription = logFile.watch().listen((e) {
+        _sync();
       });
     } else {
       // if os does not support file monitoring, e.g. windows and mac do not monitor appending
       _timer = Timer.periodic(const Duration(milliseconds: 500), (timer) {
-        onFileChange(_logFile.absolute.path);
+        _sync();
       });
     }
   }
 
   void _stopFileMonitor() {
-    if (RuntimePlatform.isAndroid) {
-      mCMan.methodChannel.invokeListMethod('log.core.stopWatching', {
-        "filePath": _logFile.absolute.path,
-      });
+    final logFile = _logFile;
+    if (logFile == null) {
+      return;
+    } else if (RuntimePlatform.isAndroid) {
+      mCMan.methodChannel.invokeListMethod(
+          'log.core.stopWatching', {"filePath": logFile.absolute.path});
       mCMan.removeHandler('onFileChange', handleFileChange);
     } else if (RuntimePlatform.isLinux) {
       _streamSubscription?.cancel();
@@ -206,25 +209,48 @@ class _LogViewerState extends State<LogViewer> {
   }
 
   double _getBottomTarget() {
-    return _measuredHeights.prefixSum(_lines.length - 1) -
-        _viewportHeight +
-        _defaultLineHeight;
+    return max(
+        0,
+        _measuredHeights.prefixSum(_lineCount - 1) -
+            _viewportHeight +
+            _defaultLineHeight);
   }
 
+  /// Whether to follow the end of the log.
   bool shouldSnap = true;
+  bool _isSnapping = false;
 
+  /// Scroll down to the end when following. With [force], also scroll up to it,
+  /// for when the content was replaced by something shorter.
   void _autoSnap({bool force = false}) {
-    double target = _getBottomTarget();
+    if (!shouldSnap) return;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !shouldSnap || !_scrollController.hasClients) return;
+      final target = _getBottomTarget();
+      if (force || _scrollController.offset < target) {
+        _isSnapping = true;
+        _scrollController.jumpTo(target);
+        _isSnapping = false;
+        setState(() {});
+      }
+    });
+  }
 
-    if (force || shouldSnap) {
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          if (force || _scrollController.offset < target) {
-            _scrollController.jumpTo(target);
-          }
-        }
-      });
+  bool _handleScroll(ScrollNotification notification) {
+    // heights may still be changing while snapping, only the user can unfollow
+    if (_isSnapping) return true;
+    final window = _window;
+    if (window == null) return true;
+    setState(() {
+      shouldSnap = window.end >= _fileSize &&
+          notification.metrics.pixels >=
+              _getBottomTarget() - _defaultLineHeight;
+    });
+    if ((_isNearTop && window.start > 0) ||
+        (_isNearBottom && window.end < _fileSize)) {
+      _sync();
     }
+    return true;
   }
 
   void handleLogsAction(LogsAction action) {
@@ -254,64 +280,45 @@ class _LogViewerState extends State<LogViewer> {
         actions: [
           PopupMenuButton(
             itemBuilder: (context) => LogsAction.values
-                .map(
-                  (action) => PopupMenuItem(
-                    value: action,
-                    child: Text(action.localized(context)),
-                  ),
-                )
+                .map((action) => PopupMenuItem(
+                      value: action,
+                      child: Text(action.localized(context)),
+                    ))
                 .toList(),
             onSelected: (value) => handleLogsAction(value),
           ),
         ],
       ),
-      body: Stack(
-        children: [
-          Container(
-            padding: const EdgeInsets.fromLTRB(8.0, 0, 8.0, 0),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                _viewportHeight = constraints.maxHeight;
+      body: Container(
+        padding: const EdgeInsets.fromLTRB(8.0, 0, 8.0, 0),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            _viewportHeight = constraints.maxHeight;
 
-                return NotificationListener<ScrollNotification>(
-                  onNotification: (scrollNotification) {
-                    if (isReadingBackward) return true;
-                    shouldSnap =
-                        scrollNotification.metrics.pixels >=
-                        _getBottomTarget() - _defaultLineHeight;
-                    setState(() {});
-                    return true;
-                  },
-                  child: Scrollbar(
-                    controller: _scrollController,
-                    interactive: true,
-                    // thickness: 8,
-                    // radius: Radius.circular(4),
-                    child: SingleChildScrollView(
-                      controller: _scrollController,
-                      child: SizedBox(
-                        height: _lines.isEmpty
-                            ? 0
-                            : _measuredHeights.prefixSum(_lines.length - 1) +
-                                  _viewportHeight -
-                                  _defaultLineHeight,
-                        child: Stack(
-                          children: _buildPreciseVisibleItems(),
-                        ),
-                      ),
+            return NotificationListener<ScrollNotification>(
+              onNotification: _handleScroll,
+              child: Scrollbar(
+                controller: _scrollController,
+                interactive: true,
+                // thickness: 8,
+                // radius: Radius.circular(4),
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  child: SizedBox(
+                    height: _lineCount == 0
+                        ? 0
+                        : _measuredHeights.prefixSum(_lineCount - 1) +
+                            _viewportHeight -
+                            _defaultLineHeight,
+                    child: Stack(
+                      children: _buildPreciseVisibleItems(),
                     ),
                   ),
-                );
-              },
-            ),
-          ),
-          SizedBox(
-            height: 4,
-            child: progressReadingBackward != 0 && progressReadingBackward != 1
-                ? LinearProgressIndicator(value: progressReadingBackward)
-                : null,
-          ),
-        ],
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -337,27 +344,24 @@ class _LogViewerState extends State<LogViewer> {
 
   List<Widget> _buildPreciseVisibleItems() {
     final List<Widget> visible = [];
-    if (_lines.isEmpty) {
+    if (_lineCount == 0) {
       return visible;
     }
-    final scrollOffset = _scrollController.hasClients
-        ? _scrollController.offset
-        : 0.0;
+    final scrollOffset =
+        _scrollController.hasClients ? _scrollController.offset : 0.0;
 
-    int firstIndex = findNearestSmallerIndex(
-      _measuredHeights,
-      scrollOffset,
-    ).clamp(0, _lines.length - 1);
+    int firstIndex = findNearestSmallerIndex(_measuredHeights, scrollOffset)
+        .clamp(0, _lineCount - 1);
     int lastIndex = firstIndex;
     // Walk forward to cover viewport + buffer
     double visibleHeight = 0.0;
-    while (lastIndex < _lines.length && visibleHeight < _viewportHeight) {
+    while (lastIndex < _lineCount && visibleHeight < _viewportHeight) {
       visibleHeight += _measuredHeights[lastIndex];
       lastIndex++;
     }
 
-    firstIndex = (firstIndex - _bufferLines).clamp(0, _lines.length - 1);
-    lastIndex = (lastIndex + _bufferLines).clamp(0, _lines.length - 1);
+    firstIndex = (firstIndex - _bufferLines).clamp(0, _lineCount - 1);
+    lastIndex = (lastIndex + _bufferLines).clamp(0, _lineCount - 1);
 
     double topOffset = _measuredHeights.prefixSum(firstIndex - 1);
 
@@ -369,13 +373,17 @@ class _LogViewerState extends State<LogViewer> {
           right: 0,
           child: _MeasuredLine(
             index: i,
-            text: _lines[i],
+            text: _window!.lines[i].text,
             onHeight: (height) {
               _recentLinesHeight.add(height);
-              if (_measuredHeights[i] != height) {
+              if (i >= _lineCount) return;
+              final delta = height - _measuredHeights[i];
+              if (delta != 0) {
+                final isAboveViewport =
+                    _measuredHeights.prefixSum(i) <= _scrollController.offset;
                 setState(() {
                   _measuredHeights[i] = height;
-                  // logger.d("onHeight");
+                  if (isAboveViewport && !shouldSnap) _shiftScroll(delta);
                 });
                 _autoSnap();
               }
@@ -390,58 +398,42 @@ class _LogViewerState extends State<LogViewer> {
     return visible;
   }
 
-  Future _setLogFile(String name) async {
-    if (!RuntimePlatform.isWeb) {
-      _logFile = File(
-        p.join(
-          global.applicationSupportDirectory.path,
-          'log',
-          '$name.log',
-        ),
-      );
-      if (!await _logFile.exists()) {
-        await _logFile.create(recursive: true);
-      }
-    } else {
-      _logFile = File("");
-    }
-    setState(() {
-      _logFile = _logFile;
-    });
-  }
+  Future<void> setLogFile(String name) async {
+    if (RuntimePlatform.isWeb) return;
 
-  Future setLogFile(String name) async {
-    await _setLogFile(name)
-        .then((_) {
-          _lines.clear();
-          _measuredHeights.clear();
-          _readBackward();
-        })
-        .then((_) {
-          _autoSnap(force: true);
-          _stopFileMonitor();
-          _startFileMonitor();
-        });
+    final file = File(p.join(
+      global.applicationSupportDirectory.path,
+      'log',
+      '$name.log',
+    ));
+    if (!await file.exists()) {
+      await file.create(recursive: true);
+    }
+    if (!mounted) return;
+
+    _stopFileMonitor();
+    setState(() {
+      _logFile = file;
+      _window = widget.createWindow(file);
+      _fileSize = 0;
+      _measuredHeights.clear();
+      shouldSnap = true;
+    });
+    _startFileMonitor();
+    await _sync();
   }
 
   @override
   void initState() {
     super.initState();
-
-    _setLogFile("core")
-        .then((_) {
-          _readBackward();
-        })
-        .then((_) {
-          _startFileMonitor();
-        });
+    setLogFile("core");
   }
 
   @override
   void dispose() {
-    super.dispose();
-    _scrollController.dispose();
     _stopFileMonitor();
+    _scrollController.dispose();
+    super.dispose();
   }
 }
 
@@ -487,10 +479,9 @@ class _MeasuredLineState extends State<_MeasuredLine> {
   @override
   Widget build(BuildContext context) {
     return Container(
-      key: _key,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      child: LogHighlighter(logLine: widget.text),
-    );
+        key: _key,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        child: LogHighlighter(logLine: widget.text));
   }
 }
 
