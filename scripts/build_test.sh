@@ -90,6 +90,7 @@ run_target () {
 # Images share layers, so build them one after another, then run in parallel.
 ready=()
 for target in "${targets[@]}"; do
+  rm -f "$logs/$target-image.log" "$logs/$target.log"
   echo "$target: preparing image, log: $logs/$target-image.log"
   build_args=()
   for arg in "${env_args[@]}"; do
