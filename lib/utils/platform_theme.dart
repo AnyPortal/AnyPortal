@@ -28,6 +28,53 @@ Color getColorSchemeSeed() {
   return SystemTheme.accentColor.accent;
 }
 
+/// Fades the old page out, then fades the new page in with a small slide.
+///
+/// Page backgrounds can be transparent to show the window effect (e.g. mica),
+/// so the two pages must never be visible at the same time.
+class FadeThroughPageTransitionsBuilder extends PageTransitionsBuilder {
+  const FadeThroughPageTransitionsBuilder();
+
+  /// Fraction of the transition at which the old page is gone and the new page
+  /// starts to appear.
+  static const _switchPoint = 0.3;
+
+  static final _parentOpacity = Tween<double>(begin: 1, end: 0)
+      .chain(CurveTween(curve: const Interval(0, _switchPoint)));
+  static final _enterCurve = CurveTween(
+    curve: const Interval(_switchPoint, 1, curve: Curves.easeOutCubic),
+  );
+  static final _childOpacity =
+      Tween<double>(begin: 0, end: 1).chain(_enterCurve);
+  static final _childOffset =
+      Tween<Offset>(begin: const Offset(0.05, 0), end: Offset.zero)
+          .chain(_enterCurve);
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 300);
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    return FadeTransition(
+      opacity: secondaryAnimation.drive(_parentOpacity),
+      child: FadeTransition(
+        opacity: animation.drive(_childOpacity),
+        child: SlideTransition(
+          position: animation.drive(_childOffset),
+          textDirection: Directionality.of(context),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
 ThemeData getPlatformThemeData() {
   bool isTransparentBG = getIsTransparentBG();
 
@@ -50,9 +97,9 @@ ThemeData getPlatformThemeData() {
       ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
-          TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.windows: FadeThroughPageTransitionsBuilder(),
+          TargetPlatform.linux: FadeThroughPageTransitionsBuilder(),
+          TargetPlatform.macOS: FadeThroughPageTransitionsBuilder(),
         },
       ),
     );
@@ -101,9 +148,9 @@ ThemeData getPlatformDarkThemeData() {
       ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
-          TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
-          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.windows: FadeThroughPageTransitionsBuilder(),
+          TargetPlatform.linux: FadeThroughPageTransitionsBuilder(),
+          TargetPlatform.macOS: FadeThroughPageTransitionsBuilder(),
         },
       ),
     );
