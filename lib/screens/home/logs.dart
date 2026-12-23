@@ -126,6 +126,17 @@ class _LogViewerState extends State<LogViewer> {
       return;
     }
     int newSize = await _logFile.length();
+    if (newSize < _lastFileSize) {
+      // log was truncated, e.g. on reconnect
+      _lastFileSize = 0;
+      shouldSnap = true;
+      if (mounted) {
+        setState(() {
+          _lines.clear();
+          _measuredHeights.clear();
+        });
+      }
+    }
     if (newSize > _lastFileSize) {
       final rederedSize = _lastFileSize;
       _lastFileSize = newSize;
