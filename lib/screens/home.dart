@@ -9,6 +9,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../extensions/localization.dart';
 import '../utils/global.dart';
+import '../utils/logger.dart';
 import '../utils/permission_manager.dart';
 import '../utils/prefs.dart';
 import '../utils/runtime_platform.dart';
@@ -243,6 +244,13 @@ class _HomePageState extends State<HomePage> with WindowListener, TrayListener {
         // SystemChannels.platform.invokeMethod('SystemNavigator.pop');
         await vPNMan.stopAll();
         exit(0);
+      case 'reconnect':
+        if (await vPNMan.getIsCoreActive()) {
+          await vPNMan.restartCore().catchError((e) {
+            logger.e("reconnect: $e");
+            return false;
+          });
+        }
       case 'toggle_all':
         final shouldEnable = !menuItem.checked!;
         menuItem.checked = shouldEnable;

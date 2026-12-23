@@ -206,6 +206,7 @@
   "provided_by_os_not_all_apps_respect_this_setting": "Provided by OS, not all apps respect this setting",
   "proxy": "Proxy",
   "proxy_speed": "Proxy speed",
+  "reconnect": "Reconnect",
   "reconnected": "Reconnected",
   "reconnecting": "Reconnecting",
   "replace_local_dns_with_explicit_ip_and_bind_proxy_server_domain_names_to_it_useful_when_using_tun": "Replace local DNS with explicit IP and bind proxy server domain names to it, useful when using Tun",

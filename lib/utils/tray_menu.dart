@@ -102,6 +102,11 @@ class TrayMenuManager {
             ),
             MenuItem.separator(),
           ],
+          MenuItem(
+            disabled: !vPNMan.isCoreActive,
+            key: 'reconnect',
+            label: loc.reconnect,
+          ),
           MenuItem.checkbox(
             key: 'toggle_all',
             label: loc.connect,
