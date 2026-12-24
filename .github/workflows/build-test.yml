@@ -24,7 +24,8 @@ jobs:
         include:
           - name: linux
             os: linux
-            runner: ubuntu-latest
+            # tray_manager does not compile against the appindicator of 26.04
+            runner: ubuntu-24.04
             build: flutter build linux
           - name: windows
             os: windows
@@ -79,6 +80,16 @@ jobs:
       with:
         distribution: zulu
         java-version: 17
+
+    # android/app/build.gradle needs Flutter's NDK version before Gradle can download it
+    - name: Install NDK
+      if: matrix.os == 'android'
+      run: |
+        ext="$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt"
+        ndk="$(sed -n 's/.*ndkVersion: String = "\(.*\)"/\1/p' "$ext")"
+        test -n "$ndk"
+        (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" > /dev/null
+        test -x "$ANDROID_HOME/ndk/$ndk/ndk-build"
 
     - name: Build
       run: ${{ matrix.build }}
