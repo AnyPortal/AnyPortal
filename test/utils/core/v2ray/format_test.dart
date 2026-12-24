@@ -1,6 +1,6 @@
 import 'package:get_it/get_it.dart';
 import 'package:logger/logger.dart';
-import 'package:test/test.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anyportal/models/profile_group_remote/generic.dart';
 import 'package:anyportal/utils/core/v2ray/format.dart';

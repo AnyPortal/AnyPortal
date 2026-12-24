@@ -40,7 +40,7 @@ dependencies:
   file_picker: ^10.3.10
   permission_handler: ^12.0.3
   grpc: ^5.0.0
-  drift: ^2.29.0
+  drift: ^2.31.0
   path_provider: ^2.1.5
   path: ^1.9.1
   intl: ^0.20.2
@@ -53,7 +53,7 @@ dependencies:
   window_manager: ^0.5.2
   tray_manager: ^0.5.3
   url_launcher: ^6.3.2
-  json_annotation: ^4.9.0
+  json_annotation: ^4.12.0
   animated_tree_view: ^2.3.0
   flutter_acrylic: ^1.1.4
   system_theme: ^3.2.0
@@ -69,7 +69,7 @@ dependencies:
   flutter_localized_locales: ^2.0.5
   crypto: ^3.0.8
   protobuf: ^6.0.0
-  drift_flutter: ^0.2.7
+  drift_flutter: ^0.2.8
   skeletonizer: ^3.0.0
   yaml_writer: ^2.1.0
   yaml: ^3.1.4
@@ -88,11 +88,10 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
-  drift_dev: ^2.29.0
-  build_runner: ^2.7.1
+  drift_dev: ^2.31.0
+  build_runner: ^2.15.1
   flutter_launcher_icons: ^0.14.4
-  json_serializable: ^6.11.2
-  test: ^1.25.15
+  json_serializable: ^6.15.2
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

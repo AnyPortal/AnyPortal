@@ -15,10 +15,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_17
-    }
-
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.github.anyportal.anyportal"
@@ -105,6 +101,13 @@ android {
     //     }
     // }
 
+    // Compressed native libraries, otherwise the APKs double in size from minSdk 23 on
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     lint {
         disable 'ExpiredTargetSdkVersion'
     }
@@ -112,6 +115,12 @@ android {
     // tasks.withType(JavaCompile).configureEach {
     //     options.compilerArgs += ["-Xlint:unchecked"]
     // }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
 }
 
 flutter {
