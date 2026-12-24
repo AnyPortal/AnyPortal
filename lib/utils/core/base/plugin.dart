@@ -15,7 +15,6 @@ import 'format.dart';
 class CorePluginBase {
   String? coreTypeName;
   List<String> defaultArgs = ["run", "-c", "{config.path}"];
-  bool isToLogStdout = true;
   Map<String, String> environment = {};
   CoreDataNotifierBase dataNotifier = CoreDataNotifierBase();
   ConfigInjectorBase configInjector = ConfigInjectorBase();

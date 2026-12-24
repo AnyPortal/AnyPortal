@@ -21,6 +21,7 @@ import 'core/sing_box/plugin.dart';
 import 'db.dart';
 import 'db/update_profile_with_group_remote.dart';
 import 'global.dart';
+import 'log_process_output.dart';
 import 'logger.dart';
 import 'method_channel.dart';
 import 'platform_process.dart';
@@ -1182,24 +1183,20 @@ class VPNManagerExec extends VPNManager {
       environment: environment,
     );
 
-    IOSink? outputFileIOSink;
-    if (CorePluginManager().instance.isToLogStdout) {
-      outputFileIOSink = File(
-        p.join(
-          global.applicationSupportDirectory.path,
-          'log',
-          'core.log',
+    /// cores print errors that occur before their own logging is set up, e.g.
+    /// an invalid config, only to the console
+    unawaited(
+      logProcessOutput(
+        processCore,
+        File(
+          p.join(
+            global.applicationSupportDirectory.path,
+            'log',
+            'core.log',
+          ),
         ),
-      ).openWrite();
-
-      processCore.stdout.transform(SystemEncoding().decoder).listen((data) {
-        outputFileIOSink?.write(data);
-      });
-
-      processCore.stderr.transform(SystemEncoding().decoder).listen((data) {
-        outputFileIOSink?.write(data);
-      });
-    }
+      ),
+    );
 
     setIsCoreActive(true);
     pidCore = processCore.pid;
@@ -1213,9 +1210,6 @@ class VPNManagerExec extends VPNManager {
         pidCore = null;
         setIsCoreActive(false);
         if (isTunInCore) setIsTunActive(false);
-      }
-      if (CorePluginManager().instance.isToLogStdout) {
-        outputFileIOSink?.close();
       }
     });
 
@@ -1300,6 +1294,18 @@ class VPNManagerExec extends VPNManager {
         _tunSingBoxCoreArgList,
         workingDirectory: _tunSingBoxCoreWorkingDir,
         environment: _tunSingBoxCoreEnvs,
+      );
+      unawaited(
+        logProcessOutput(
+          processTun,
+          File(
+            p.join(
+              global.applicationSupportDirectory.path,
+              'log',
+              'tun2socks.sing_box.log',
+            ),
+          ),
+        ),
       );
       pidTun = processTun.pid;
       setIsTunActive(true);
