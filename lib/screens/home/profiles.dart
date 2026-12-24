@@ -12,6 +12,7 @@ import '../../extensions/localization.dart';
 import '../../models/profile_group.dart';
 import '../../screens/profile_group.dart';
 import '../../utils/core/base/plugin.dart';
+import '../../utils/core/v2ray/xray_version.dart';
 import '../../utils/db.dart';
 import '../../utils/global.dart';
 import '../../utils/logger.dart';
@@ -342,40 +343,6 @@ class _ProfileListState extends State<ProfileList> {
     }
     coreTypeName = coreTypeData.name;
 
-    /// GENERIC_SUBSCRIPTION_URI
-    if (coreCfgFmt == "GENERIC_SUBSCRIPTION_URI") {
-      CorePluginManager().ensureLoaded(coreTypeName);
-      switch (coreTypeName) {
-        case "v2ray":
-        case "xray":
-        case "sing-box":
-          coreCfgFmt = "json";
-          final decoded = CorePluginManager.instances[coreTypeName]!.format
-              .fromRemoteGeneric(
-                coreCfgRaw,
-                coreCfgFmt,
-              );
-          if (decoded == null) {
-            return;
-          } else {
-            coreCfgRaw = decoded;
-          }
-        case _:
-          logger.w(
-            "coreType not supported: $coreTypeName",
-          );
-          return;
-      }
-    }
-
-    final coreCfgFile = File(
-      p.join(
-        global.applicationCacheDirectory.path,
-        'ping',
-        '${profile.id}.$coreCfgFmt',
-      ),
-    );
-
     final core =
         await (db.select(db.coreTypeSelected).join([
               leftOuterJoin(
@@ -404,6 +371,46 @@ class _ProfileListState extends State<ProfileList> {
       return;
     }
     final isExec = core.read(db.core.isExec)!;
+
+    /// GENERIC_SUBSCRIPTION_URI
+    if (coreCfgFmt == "GENERIC_SUBSCRIPTION_URI") {
+      CorePluginManager().ensureLoaded(coreTypeName);
+      switch (coreTypeName) {
+        case "v2ray":
+        case "xray":
+        case "sing-box":
+          coreCfgFmt = "json";
+          final decoded = CorePluginManager.instances[coreTypeName]!.format
+              .fromRemoteGeneric(
+                coreCfgRaw,
+                coreCfgFmt,
+                useFlatSettings: await shouldUseFlatSettings(
+                  coreTypeName: coreTypeName,
+                  isExec: isExec,
+                  corePath: core.read(db.asset.path),
+                ),
+              );
+          if (decoded == null) {
+            return;
+          } else {
+            coreCfgRaw = decoded;
+          }
+        case _:
+          logger.w(
+            "coreType not supported: $coreTypeName",
+          );
+          return;
+      }
+    }
+
+    final coreCfgFile = File(
+      p.join(
+        global.applicationCacheDirectory.path,
+        'ping',
+        '${profile.id}.$coreCfgFmt',
+      ),
+    );
+
     final defaultCoreEnvs =
         CorePluginManager.instances[coreTypeName]?.environment;
 

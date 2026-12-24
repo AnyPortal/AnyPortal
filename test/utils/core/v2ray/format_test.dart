@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:get_it/get_it.dart';
 import 'package:logger/logger.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:anyportal/models/profile_group_remote/generic.dart';
 import 'package:anyportal/utils/core/v2ray/format.dart';
+import 'package:anyportal/utils/core/v2ray/xray_version.dart';
 
 void main() {
   setUp(() {
@@ -34,5 +37,47 @@ vmess://44efe52b-e143-46b5-a9e7-aadbfd77eb9c@qv2ray.net:6939?type=ws&security=tl
       profiles.add(s);
     }
     expect(pg.profiles.length, equals(profiles.length));
+  });
+
+  const id = "b0dd64e4-0fbd-4038-9139-d1f32a68a0dc";
+  final links = {
+    "trojan": "trojan://secret@example.com:443?security=tls",
+    "vless": "vless://$id@example.com:443?security=tls&flow=xtls-rprx-vision",
+    "vmess": "vmess://$id@example.com:443?encryption=aes-128-gcm",
+    "shadowsocks": "ss://YWVzLTEyOC1nY206c2VjcmV0@example.com:443",
+  };
+  const server = {"address": "example.com", "port": 443};
+  final flat = {
+    "trojan": {...server, "password": "secret"},
+    "vless": {
+      ...server,
+      "id": id,
+      "flow": "xtls-rprx-vision",
+      "encryption": "none",
+    },
+    "vmess": {...server, "id": id, "security": "aes-128-gcm"},
+    "shadowsocks": {...server, "password": "secret", "method": "aes-128-gcm"},
+  };
+
+  Map<String, dynamic> settingsOf(String link, bool useFlatSettings) {
+    final cfg = FormatV2ray()
+        .fromRemoteGeneric(link, "json", useFlatSettings: useFlatSettings)!;
+    return jsonDecode(cfg)["outbounds"][0]["settings"];
+  }
+
+  for (final MapEntry(key: protocol, value: link) in links.entries) {
+    test("$protocol settings are flat only when asked for", () {
+      expect(settingsOf(link, true), flat[protocol]);
+      expect(settingsOf(link, false).keys.single, anyOf("servers", "vnext"));
+    });
+  }
+
+  test("flat settings version threshold", () {
+    bool isFlat(List<int>? version) =>
+        isXrayVersionAtLeast(version, xrayFlatSettingsMinVersion);
+    expect(isFlat(null), false);
+    expect(isFlat([25, 9, 11]), false);
+    expect(isFlat([25, 10, 15]), true);
+    expect(isFlat([26, 12, 22]), true);
   });
 }

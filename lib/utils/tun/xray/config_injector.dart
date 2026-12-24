@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import '../../core/v2ray/xray_version.dart';
 import '../../logger.dart';
 import '../../prefs.dart';
 import '../../runtime_platform.dart';
@@ -10,23 +11,8 @@ const xrayTunMinVersion = [26, 11, 9];
 const xrayTunInboundTag = "anyportal_in_tun";
 const _blockOutboundTag = "anyportal_ot_block";
 
-/// parses the output of `xray version`, null if it is not from xray
-List<int>? parseXrayVersion(String output) {
-  final match =
-      RegExp(r'^Xray (\d+)\.(\d+)\.(\d+)', multiLine: true).firstMatch(output);
-  if (match == null) return null;
-  return [for (int i = 1; i <= 3; ++i) int.parse(match.group(i)!)];
-}
-
-bool isXrayTunSupported(List<int>? version) {
-  if (version == null) return false;
-  for (int i = 0; i < xrayTunMinVersion.length; ++i) {
-    if (version[i] != xrayTunMinVersion[i]) {
-      return version[i] > xrayTunMinVersion[i];
-    }
-  }
-  return true;
-}
+bool isXrayTunSupported(List<int>? version) =>
+    isXrayVersionAtLeast(version, xrayTunMinVersion);
 
 /// Adds a tun inbound to an xray config whose other injections are done.
 ///

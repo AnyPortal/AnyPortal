@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:anyportal/utils/core/v2ray/xray_version.dart';
 import 'package:anyportal/utils/tun/xray/config_injector.dart';
 
 Map<String, dynamic> _cfg({List<dynamic> dns = const ["1.1.1.1"]}) => {

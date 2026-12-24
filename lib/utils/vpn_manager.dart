@@ -18,6 +18,7 @@ import '../screens/profile.dart';
 import 'asset_remote/github.dart';
 import 'core/base/plugin.dart';
 import 'core/sing_box/plugin.dart';
+import 'core/v2ray/xray_version.dart';
 import 'db.dart';
 import 'db/update_profile_with_group_remote.dart';
 import 'global.dart';
@@ -674,6 +675,11 @@ abstract class VPNManager with ChangeNotifier {
               .fromRemoteGeneric(
                 coreCfgRaw,
                 coreCfgFmt,
+                useFlatSettings: await shouldUseFlatSettings(
+                  coreTypeName: coreTypeName,
+                  isExec: core.read(db.core.isExec)!,
+                  corePath: core.read(db.asset.path),
+                ),
               );
           if (decoded == null) {
             promptInvalidProfile();
@@ -993,13 +999,7 @@ class VPNManagerExec extends VPNManager {
       return false;
     }
 
-    List<int>? version;
-    try {
-      final res = await Process.run(corePath!, ["version"]);
-      version = parseXrayVersion(res.stdout.toString());
-    } catch (e) {
-      logger.w("shouldTunBeInCore: $e");
-    }
+    final version = await getXrayVersion(corePath!);
     if (!isXrayTunSupported(version)) {
       logger.w("shouldTunBeInCore: unsupported xray version: $version");
       withContext((context) {

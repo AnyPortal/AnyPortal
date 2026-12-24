@@ -11,7 +11,11 @@ class FormatV2ray extends FormatBase {
   static final logger = GetIt.I<Logger>();
 
   @override
-  String? fromRemoteGeneric(String s, String coreCfgFmt) {
+  String? fromRemoteGeneric(
+    String s,
+    String coreCfgFmt, {
+    bool useFlatSettings = false,
+  }) {
     Uri uri;
     try {
       uri = Uri.parse(s);
@@ -79,6 +83,7 @@ class FormatV2ray extends FormatBase {
       port,
       userInfo,
       payload,
+      useFlatSettings: useFlatSettings,
     );
     if (settings == null) return null;
 
@@ -106,10 +111,18 @@ class FormatV2ray extends FormatBase {
     String host,
     int port,
     String userInfo,
-    Map<String, String> payload,
-  ) {
+    Map<String, String> payload, {
+    bool useFlatSettings = false,
+  }) {
     switch (proxyProtocol) {
       case ProxyProtocol.trojan:
+        if (useFlatSettings) {
+          return {
+            "address": host,
+            "port": port,
+            "password": userInfo,
+          };
+        }
         return {
           "servers": [
             {
@@ -124,6 +137,18 @@ class FormatV2ray extends FormatBase {
         final alterId = payload["alterId"] != null
             ? int.tryParse(payload["alterId"]!)
             : null;
+        if (useFlatSettings) {
+          return {
+            "address": host,
+            "port": port,
+            "id": userInfo,
+            if (payload["flow"] != null) "flow": payload["flow"],
+            if (proxyProtocol == ProxyProtocol.vless)
+              "encryption": "none"
+            else if (payload["encryption"] != null)
+              "security": payload["encryption"],
+          };
+        }
         return {
           "vnext": [
             {
@@ -151,6 +176,14 @@ class FormatV2ray extends FormatBase {
             "getOutboundSettings: failed to parse methodPassword: $methodPassword",
           );
           return null;
+        }
+        if (useFlatSettings) {
+          return {
+            "address": host,
+            "port": port,
+            "password": methodPassword[1],
+            "method": methodPassword[0],
+          };
         }
         return {
           "servers": [

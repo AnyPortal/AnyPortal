@@ -10,7 +10,11 @@ class FormatSingBox extends FormatBase {
   static final logger = GetIt.I<Logger>();
 
   @override
-  String? fromRemoteGeneric(String s, String coreCfgFmt) {
+  String? fromRemoteGeneric(
+    String s,
+    String coreCfgFmt, {
+    bool useFlatSettings = false,
+  }) {
     Uri uri;
     try {
       uri = Uri.parse(s);
