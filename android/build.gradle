@@ -37,6 +37,15 @@ subprojects {
     }
     project.layout.buildDirectory = rootProject.layout.buildDirectory.dir(project.name)
 }
+// workmanager_android expects AGP's built-in Kotlin, which gradle.properties turns off
+subprojects {
+    if (project.name == "workmanager_android") {
+        project.plugins.withId("com.android.library") {
+            project.apply plugin: "org.jetbrains.kotlin.android"
+            project.kotlin.compilerOptions.jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8
+        }
+    }
+}
 subprojects {
     project.evaluationDependsOn(":app")
 }
